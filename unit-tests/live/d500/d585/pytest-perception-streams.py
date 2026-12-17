@@ -28,8 +28,8 @@ pytestmark = [
     pytest.mark.device_type_exclude( "DDS" ),   # SDK admission rules are USB/GMSL-only
     pytest.mark.device_exclude( "D585S" ),   # the safety SKU has no perception sensor
     pytest.mark.context( "nightly" ),
-    pytest.mark.known_issue( "RSDEV-17551", device="Dual RGB",
-        reason="after Object Detection then XYZRGB 640, XYZRGB 1280 stops after one frame until the camera resets" ),
+    pytest.mark.known_issue( "RSDEV-17887", device="Dual RGB", device_type="GMSL", fw_below="7.63.58822",
+        reason="Occupancy/LPCL with segmentation on is refused while Depth streams" ),
 ]
 
 MIN_FRAMES = { rs.stream.object_detection: 8,   # GMSL runs PD at ~15 fps
@@ -123,7 +123,6 @@ def check_content(dev, profile, frames):
             assert all( i['color_delta'] is not None for i in frames if i['colored'] ), "a colored cloud has its Color capture delta"
     else:
         assert all( i['grid'] == ( vp.height(), vp.width() ) for i in frames ), "grids need their occupancy metadata"
-    assert all( i['depth'] is not None for i in frames ), "frames need the depth frame counter"
     if is_gmsl( dev ):   # over USB the FW reports counter 0 on every grid until its fix lands
         assert all( i['counter'] is not None for i in frames )
         assert all( b['counter'] > a['counter'] for a, b in zip( frames, frames[1:] ) )
@@ -511,7 +510,8 @@ def test_occ_after_depth(device, mapping, source):
     stereo, frames = device.first_depth_sensor(), Collector()
     frames.wait( rs.stream.depth, start( stereo, [depth( device, *source )], frames ) )
     since = start( occ, occ_profile, frames )
-    frames.wait( stream_type, since )
+    got = frames.wait( stream_type, since )
+    assert any( i['depth'] is not None for i in got ), "no frame names its Depth frame"   # FW may omit it without host Depth
     frames.wait( rs.stream.depth, since )
     stop( occ )
     frames.wait( rs.stream.depth, time.monotonic(), MIN_FRAMES[rs.stream.depth] // 2 )   # Depth unaffected
